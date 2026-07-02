@@ -16,6 +16,10 @@ RUN apk update && \
 
 RUN mkdir -p /var/www/app && mkdir /app
 
+# uWSGI 2.0.21 predates GCC 14, which promotes these legacy C warnings to hard
+# errors and breaks the wheel build. Relax them so the package compiles.
+ENV CFLAGS="-Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion"
+
 COPY Pipfile* /app
 RUN cd /app && pipenv install --system --deploy
 
