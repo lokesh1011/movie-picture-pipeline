@@ -21,15 +21,20 @@ cd movie-picture-pipeline
 
 ## 1. Create the AWS infrastructure with Terraform
 
-Export the AWS credentials of an **admin IAM user** (see the project README's
-troubleshooting note — do not use the federated `voclabs` account, it lacks IAM
-permissions):
+Open the classroom's **AWS Resources** panel (Cloud Gateway). It shows three
+values with Copy buttons: **AWS Access Key ID**, **AWS Secret Access Key**, and
+**AWS Session Token**. These are temporary (they expire after a few hours — just
+recopy them if a command later says the token expired).
+
+Paste all **three** into the workspace terminal (the session token is required):
 
 ```bash
-export AWS_ACCESS_KEY_ID=<admin-access-key>
-export AWS_SECRET_ACCESS_KEY=<admin-secret-key>
-# (only if your credentials are temporary/federated)
-# export AWS_SESSION_TOKEN=<session-token>
+export AWS_ACCESS_KEY_ID="<paste Access Key ID>"
+export AWS_SECRET_ACCESS_KEY="<paste Secret Access Key>"
+export AWS_SESSION_TOKEN="<paste Session Token>"
+
+# verify the credentials work:
+aws sts get-caller-identity
 ```
 
 Install the pinned Terraform version and apply:
@@ -54,9 +59,17 @@ terraform output
 
 ## 2. Generate GitHub Actions AWS keys
 
-1. AWS Console → IAM → Users → `github-action-user`
-2. Security credentials → Create access key → "Application running outside AWS"
-3. Copy the access key id and secret — these go into GitHub Secrets (next step).
+Terraform created an IAM user named `github-action-user`. Create a **permanent**
+access key for it (this is a different key from the temporary Gateway one). The
+easiest way, right in the terminal:
+
+```bash
+aws iam create-access-key --user-name github-action-user
+```
+
+Copy the `AccessKeyId` and `SecretAccessKey` from the output — these go into
+GitHub Secrets (next step). (You can also do this via the AWS Console → IAM →
+Users → `github-action-user` → Security credentials → Create access key.)
 
 ## 3. Configure GitHub Secrets and Variables
 
