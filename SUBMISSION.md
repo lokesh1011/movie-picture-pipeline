@@ -74,14 +74,17 @@ step 5, once you know the backend URL:
 
 | Name | Value |
 |------|-------|
-| `REACT_APP_MOVIE_API_URL` | `http://<backend-loadbalancer-hostname>:5000` |
+| `REACT_APP_MOVIE_API_URL` | `http://<backend-loadbalancer-hostname>` |
+
+> Note: the backend Service exposes **port 80** (→ container port 5000), so the
+> external URL has **no `:5000` suffix** — just `http://<host>`.
 
 You can also set these from the CLI:
 
 ```bash
 gh secret set AWS_ACCESS_KEY_ID
 gh secret set AWS_SECRET_ACCESS_KEY
-gh variable set REACT_APP_MOVIE_API_URL --body "http://<backend-lb-host>:5000"
+gh variable set REACT_APP_MOVIE_API_URL --body "http://<backend-lb-host>"
 ```
 
 ## 4. Grant github-action-user access to the cluster
@@ -107,7 +110,7 @@ backend must exist first.
    # copy EXTERNAL-IP (an ELB hostname)
    ```
 3. Set the `REACT_APP_MOVIE_API_URL` **variable** (step 3) to
-   `http://<that-hostname>:5000`.
+   `http://<that-hostname>` (port 80 — no `:5000`).
 4. **Frontend CD**: Actions → "Frontend Continuous Deployment" → Run workflow.
    Wait for green.
 
@@ -116,8 +119,8 @@ backend must exist first.
 ```bash
 kubectl get svc          # note EXTERNAL-IP for frontend and backend
 
-# Backend returns the movie list:
-curl http://<backend-lb-host>:5000/movies
+# Backend returns the movie list (port 80 via the LoadBalancer):
+curl http://<backend-lb-host>/movies
 # -> {"movies":[{"id":"123","title":"Top Gun: Maverick"}, ...]}
 ```
 
@@ -126,22 +129,24 @@ curl http://<backend-lb-host>:5000/movies
   screenshot the rendered movie list (this proves the env var was baked in
   correctly, since the list is fetched from the backend URL).
 
-## 7. Show CI passing on a Pull Request (rubric requirement)
+## 7. CI passing on a Pull Request (already done ✅)
 
-CI runs on PRs, so open one:
+This was already demonstrated: PR #1
+(`https://github.com/lokesh1011/movie-picture-pipeline/pull/1`) ran both CI
+workflows green (lint + test + Docker build) and was merged into `main`. Open
+that PR's "Checks" tab for the screenshot.
+
+To reproduce on a fresh PR at any time:
 
 ```bash
 git checkout -b ci-demo
-# make a trivial change in each app so the path filters trigger, e.g.:
+# trivial change in each app so the path filters trigger, e.g.:
 printf "\n" >> starter/frontend/src/App.css
-printf "\n" >> starter/backend/movies/resources.py
+printf "\n# ci\n" >> starter/backend/movies/resources.py
 git commit -am "ci: trigger frontend and backend CI"
 git push -u origin ci-demo
 gh pr create --fill --base main
 ```
-
-Then screenshot the green "Frontend Continuous Integration" and "Backend
-Continuous Integration" checks on the PR.
 
 ## 8. IMPORTANT — tear down to avoid AWS charges
 
