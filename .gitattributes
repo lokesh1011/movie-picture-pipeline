@@ -1,0 +1,10 @@
+# Force LF line endings for all text files so linting (prettier) passes on
+# Linux CI runners regardless of the OS the repo is cloned/zipped on.
+* text=auto eol=lf
+
+# Treat known binary assets as binary (never normalize).
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.gif binary

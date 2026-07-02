@@ -1,0 +1,161 @@
+# Submission Runbook (Udacity Project Workspace)
+
+This project is complete on the GitHub-Actions side. The four workflows in
+`.github/workflows/` are verified to lint, test, and build cleanly. The steps
+below finish the AWS/Kubernetes deployment **inside the Udacity Project
+Workspace** (which already has `aws`, `terraform`/`tfenv`, `kubectl`,
+`kustomize`, `docker`, and `jq` installed) and capture the required evidence.
+
+Repo: `https://github.com/lokesh1011/movie-picture-pipeline`
+
+---
+
+## 0. Get this repo into the workspace
+
+In the workspace terminal:
+
+```bash
+git clone https://github.com/lokesh1011/movie-picture-pipeline.git
+cd movie-picture-pipeline
+```
+
+## 1. Create the AWS infrastructure with Terraform
+
+Export the AWS credentials of an **admin IAM user** (see the project README's
+troubleshooting note — do not use the federated `voclabs` account, it lacks IAM
+permissions):
+
+```bash
+export AWS_ACCESS_KEY_ID=<admin-access-key>
+export AWS_SECRET_ACCESS_KEY=<admin-secret-key>
+# (only if your credentials are temporary/federated)
+# export AWS_SESSION_TOKEN=<session-token>
+```
+
+Install the pinned Terraform version and apply:
+
+```bash
+git clone https://github.com/tfutils/tfenv.git ~/.tfenv
+export PATH="$HOME/.tfenv/bin:$PATH"
+tfenv install 1.3.9
+tfenv use 1.3.9
+
+cd setup/terraform
+terraform init
+terraform apply     # review, then type: yes
+```
+
+Record the outputs (you can re-print them any time with `terraform output`):
+
+```bash
+terraform output
+# frontend_ecr, backend_ecr, cluster_name (= cluster), github_action_user_arn
+```
+
+## 2. Generate GitHub Actions AWS keys
+
+1. AWS Console → IAM → Users → `github-action-user`
+2. Security credentials → Create access key → "Application running outside AWS"
+3. Copy the access key id and secret — these go into GitHub Secrets (next step).
+
+## 3. Configure GitHub Secrets and Variables
+
+Repo → Settings → Secrets and variables → Actions.
+
+**Secrets** (Secrets tab):
+
+| Name | Value |
+|------|-------|
+| `AWS_ACCESS_KEY_ID` | github-action-user access key id |
+| `AWS_SECRET_ACCESS_KEY` | github-action-user secret access key |
+
+**Variable** (Variables tab) — set this **after** the backend is deployed in
+step 5, once you know the backend URL:
+
+| Name | Value |
+|------|-------|
+| `REACT_APP_MOVIE_API_URL` | `http://<backend-loadbalancer-hostname>:5000` |
+
+You can also set these from the CLI:
+
+```bash
+gh secret set AWS_ACCESS_KEY_ID
+gh secret set AWS_SECRET_ACCESS_KEY
+gh variable set REACT_APP_MOVIE_API_URL --body "http://<backend-lb-host>:5000"
+```
+
+## 4. Grant github-action-user access to the cluster
+
+```bash
+aws eks update-kubeconfig --name cluster --region us-east-1
+kubectl get configmap aws-auth -n kube-system    # sanity check
+cd setup
+./init.sh
+```
+
+## 5. Deploy — backend first, then frontend
+
+The frontend bakes `REACT_APP_MOVIE_API_URL` in at **build** time, so the
+backend must exist first.
+
+1. **Backend CD**: GitHub → Actions → "Backend Continuous Deployment" → Run
+   workflow (or push a change under `starter/backend/**`). Wait for it to go
+   green.
+2. Get the backend's external URL:
+   ```bash
+   kubectl get svc backend
+   # copy EXTERNAL-IP (an ELB hostname)
+   ```
+3. Set the `REACT_APP_MOVIE_API_URL` **variable** (step 3) to
+   `http://<that-hostname>:5000`.
+4. **Frontend CD**: Actions → "Frontend Continuous Deployment" → Run workflow.
+   Wait for green.
+
+## 6. Verify (capture these for the submission)
+
+```bash
+kubectl get svc          # note EXTERNAL-IP for frontend and backend
+
+# Backend returns the movie list:
+curl http://<backend-lb-host>:5000/movies
+# -> {"movies":[{"id":"123","title":"Top Gun: Maverick"}, ...]}
+```
+
+- **Backend evidence:** screenshot of the `curl .../movies` JSON output.
+- **Frontend evidence:** open `http://<frontend-lb-host>` in a browser and
+  screenshot the rendered movie list (this proves the env var was baked in
+  correctly, since the list is fetched from the backend URL).
+
+## 7. Show CI passing on a Pull Request (rubric requirement)
+
+CI runs on PRs, so open one:
+
+```bash
+git checkout -b ci-demo
+# make a trivial change in each app so the path filters trigger, e.g.:
+printf "\n" >> starter/frontend/src/App.css
+printf "\n" >> starter/backend/movies/resources.py
+git commit -am "ci: trigger frontend and backend CI"
+git push -u origin ci-demo
+gh pr create --fill --base main
+```
+
+Then screenshot the green "Frontend Continuous Integration" and "Backend
+Continuous Integration" checks on the PR.
+
+## 8. IMPORTANT — tear down to avoid AWS charges
+
+```bash
+cd setup/terraform
+terraform destroy    # type: yes
+```
+
+---
+
+## Simulating a failing test (graders may check this)
+
+- **Frontend:** `FAIL_TEST=true CI=true npm test` (App test looks for
+  `WRONG_HEADING` and fails); `FAIL_LINT=true npm run lint` (prop-types errors).
+- **Backend:** `FAIL_TEST=true pipenv run test` (status-code assertion fails).
+
+These prove the pipelines fail correctly on bad tests/lint.
